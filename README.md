@@ -1,6 +1,7 @@
 # Muse Gala — Multi-Sided Luxury Dress Rental Marketplace
 
 [![CI](https://github.com/jarifMohammed/Muse-Gala/actions/workflows/ci.yml/badge.svg)](https://github.com/jarifMohammed/Muse-Gala/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 > **NDA & Portfolio Note:** This README summarizes the engineering architecture, trade-offs, and technical decisions visible in this repository without disclosing private credentials, customer PII, revenue metrics, or confidential business operations.
 
@@ -124,4 +125,4 @@ Test coverage highlights:
 
 ## License
 
-No open-source license is attached to this repository. All rights remain with their respective owners unless explicitly licensed otherwise.
+Licensed under the [MIT License](./LICENSE).
