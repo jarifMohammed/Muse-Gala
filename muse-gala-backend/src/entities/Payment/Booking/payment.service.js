@@ -5,10 +5,10 @@ import Stripe from 'stripe';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
-export const createBookingPaymentService = async ({
-  bookingId,
-  customerId
-}) => {
+export const createBookingPaymentService = async (
+  { bookingId, customerId },
+  stripeClient = stripe
+) => {
   // Load booking with populated relationships
   const booking = await Booking.findById(bookingId).populate(
     'customer lender listing'
@@ -38,7 +38,7 @@ export const createBookingPaymentService = async ({
   }
 
   // Create Stripe checkout session
-  const session = await stripe.checkout.sessions.create(
+  const session = await stripeClient.checkout.sessions.create(
     {
       payment_method_types: ['card'],
       mode: 'payment',
