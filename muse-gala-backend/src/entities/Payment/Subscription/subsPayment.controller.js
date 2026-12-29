@@ -110,7 +110,7 @@ export const payForSubscription = async (req, res) => {
           price_data: {
             currency: plan.currency.toLowerCase(),
             product_data: { name: plan.name },
-            unit_amount: plan.price * 100 // cents
+            unit_amount: Math.round(plan.price * 100) // cents
           },
           quantity: 1
         }

@@ -445,7 +445,7 @@ BookingSchema.post('save', async function (doc) {
           shippedToLenderTemplate(
             lender?.firstName || lender?.name || 'Lender',
             dressName,
-            doc.stripePaymentIntentId || 'RETURN123',
+            doc.returnTrackingNumber || doc.trackingNumber || 'Pending',
             new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toLocaleDateString('en-AU', { timeZone: 'Australia/Sydney' })
           ),
         subject: 'Dress Return Shipped'

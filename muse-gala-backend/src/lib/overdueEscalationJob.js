@@ -1,5 +1,30 @@
 import cron from 'node-cron';
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { Booking } from '../entities/booking/booking.model.js';
+
+const SYDNEY_TZ = 'Australia/Sydney';
+
+/**
+ * Returns the UTC Date corresponding to 00:00:00 local time in Australia/Sydney
+ * for the given instant, avoiding server-clock timezone drift.
+ */
+export const getSydneyStartOfDay = (date = new Date()) => {
+    const sydneyDateStr = formatInTimeZone(date, SYDNEY_TZ, 'yyyy-MM-dd');
+    return fromZonedTime(`${sydneyDateStr}T00:00:00`, SYDNEY_TZ);
+};
+
+export const getDaysOverdueSydney = (rentalEndDate, now = new Date()) => {
+    const todayStart = getSydneyStartOfDay(now);
+    const endStart = getSydneyStartOfDay(rentalEndDate);
+    return Math.floor((todayStart.getTime() - endStart.getTime()) / (1000 * 60 * 60 * 24));
+};
+
+export const resolveSafeReturnUrl = (returnToken, buildUrl = buildReturnUrl) => {
+    if (!returnToken) {
+        return `${process.env.FRONTEND_URL || 'https://musegala.com.au'}/account/bookings`;
+    }
+    return buildUrl(returnToken);
+};
 import { sendEmail } from './resendEmial.js';
 import {
     overdueReminderTemplate,
@@ -20,8 +45,7 @@ export const startOverdueEscalationJob = () => {
     cron.schedule('0 10 * * *', async () => {
         console.log('[Cron] Running Overdue Escalation Job...');
         try {
-            const now = new Date();
-            now.setHours(0, 0, 0, 0);
+            const now = getSydneyStartOfDay(new Date());
 
             // Find bookings that are past rentalEndDate and reminders are NOT stopped
             // Exclude statuses where dress was never in customer's hands
@@ -57,10 +81,7 @@ export const startOverdueEscalationJob = () => {
                 // Double check stop rules
                 if (shouldStopReminders(booking)) continue;
 
-                const endDate = new Date(booking.rentalEndDate);
-                endDate.setHours(0, 0, 0, 0);
-
-                const daysOverdue = Math.floor((now.getTime() - endDate.getTime()) / (1000 * 60 * 60 * 24));
+                const daysOverdue = getDaysOverdueSydney(booking.rentalEndDate, now);
 
                 // Determine escalation level and status
                 let newStatus = booking.deliveryStatus;
@@ -91,7 +112,7 @@ export const startOverdueEscalationJob = () => {
 
                 // Only update if status or escalation level has changed
                 if (newStatus !== booking.deliveryStatus || escalationLevel > booking.overdueEscalationLevel) {
-                    const returnUrl = buildReturnUrl(booking.returnToken);
+                    const returnUrl = resolveSafeReturnUrl(booking.returnToken);
                     const customerName = booking.customer?.firstName || booking.customer?.name || 'Customer';
                     const dressName = booking.masterdressId?.dressName || booking.dressName || 'Your Dress';
                     const brandName = booking.masterdressId?.brand || 'N/A';

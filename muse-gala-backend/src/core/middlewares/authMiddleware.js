@@ -78,10 +78,10 @@ const adminMiddleware = (req, res, next) => {
   const { role } = req.user;
 
   if (role !== "ADMIN") {
-    generateResponse(res, 403, false, 'Admin access only', null);
+    return generateResponse(res, 403, false, 'Admin access only', null);
   }
 
-  next();
+  return next();
 };
 
 
@@ -92,10 +92,10 @@ const superadminMiddleware = (req, res, next) => {
   const { role } = req.user;
 
   if (role !== "SUPER_ADMIN") {
-    generateResponse(res, 403, false, 'Super Admin access only', null);
+    return generateResponse(res, 403, false, 'Super Admin access only', null);
   }
 
-  next();
+  return next();
 };
 
 
@@ -106,10 +106,10 @@ const lenderMiddleware = (req, res, next) => {
   const { role } = req.user;
 
   if (role !== "LENDER") {
-    generateResponse(res, 403, false, 'Lender access only', null);
+    return generateResponse(res, 403, false, 'Lender access only', null);
   }
 
-  next();
+  return next();
 };
 
 
@@ -123,7 +123,7 @@ const userLenderMiddleware = (req, res, next) => {
     return generateResponse(res, 403, false, 'User or Lender access only', null);
   }
 
-  next();
+  return next();
 };
 
 
@@ -134,10 +134,10 @@ const adminLenderMiddleware = (req, res, next) => {
   const { role } = req.user || {};
 
   if (role !== RoleType.ADMIN && role !== RoleType.LENDER) {
-    generateResponse(res, 403, false, 'Admin or Lender access only', null);
+    return generateResponse(res, 403, false, 'Admin or Lender access only', null);
   }
 
-  next();
+  return next();
 };
 
 
@@ -148,10 +148,10 @@ const adminLenderSuperadminMiddleware = (req, res, next) => {
   const { role } = req.user || {};
 
   if (role !== RoleType.ADMIN && role !== RoleType.LENDER && role !== RoleType.SUPER_ADMIN) {
-    generateResponse(res, 403, false, 'Admin, Lender or Super Admin access only', null);
+    return generateResponse(res, 403, false, 'Admin, Lender or Super Admin access only', null);
   }
 
-  next();
+  return next();
 };
 
 

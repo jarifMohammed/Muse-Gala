@@ -3,7 +3,7 @@ module.exports = {
     {
       name: 'node-api',
       script: './server.js',
-      watch: true,
+      watch: false,
       error_file: './logs/pm2-error.log',
       out_file: './logs/pm2-out.log',
       time: true,

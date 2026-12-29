@@ -51,7 +51,7 @@ export const createBookingPaymentService = async (
               name: `Dress Rental`,
               description: `Rental from ${booking.rentalStartDate.toDateString()} to ${booking.rentalEndDate.toDateString()}`
             },
-            unit_amount: booking.totalAmount * 100
+            unit_amount: Math.round(booking.totalAmount * 100)
           },
           quantity: 1
         }

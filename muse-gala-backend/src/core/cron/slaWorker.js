@@ -37,11 +37,22 @@ export const initSlaWorker = () => {
 
       for (const booking of remindBookings) {
         try {
-          const lenderId = booking.allocatedLender?.lenderId;
+          // Atomically claim the reminder BEFORE emailing so multi-instance crons
+          // or crashes between send and save cannot spam the lender every 5 minutes.
+          const claimed = await Booking.findOneAndUpdate(
+            { _id: booking._id, deliveryStatus: 'Pending', slaReminderSent: false },
+            { $set: { slaReminderSent: true } },
+            { new: true }
+          );
+          if (!claimed) continue;
+
+          const lenderId = claimed.allocatedLender?.lenderId;
           if (!lenderId) continue;
-          
-          const lender = await User.findById(lenderId);
-          const masterDress = await MasterDress.findById(booking.masterdressId);
+
+          const [lender, masterDress] = await Promise.all([
+            User.findById(lenderId),
+            MasterDress.findById(claimed.masterdressId)
+          ]);
 
           if (lender && lender.email) {
             await sendEmail({
@@ -52,7 +63,7 @@ export const initSlaWorker = () => {
                   <h2>Booking Request Expiring Soon</h2>
                   <p>Hi ${lender.firstName || lender.name || 'Lender'},</p>
                   <p>This is a reminder that a booking request for <strong>${masterDress?.dressName || 'a dress'}</strong> is waiting for your response.</p>
-                  <p><strong>Expires At:</strong> ${new Date(booking.slaExpiresAt).toLocaleString('en-AU', { timeZone: 'Australia/Sydney' })}</p>
+                  <p><strong>Expires At:</strong> ${new Date(claimed.slaExpiresAt).toLocaleString('en-AU', { timeZone: 'Australia/Sydney' })}</p>
                   <p>If you do not accept the booking before it expires, it will be automatically sent to another lender.</p>
                   <br/>
                   <p>— Muse Gala Team</p>
@@ -61,10 +72,7 @@ export const initSlaWorker = () => {
             });
           }
 
-          // Mark reminder as sent
-          booking.slaReminderSent = true;
-          await booking.save();
-          console.log(`[SLA Worker] Sent reminder for booking ${booking._id}`);
+          console.log(`[SLA Worker] Sent reminder for booking ${claimed._id}`);
         } catch (err) {
           console.error(`[SLA Worker] Error sending reminder for booking ${booking._id}:`, err);
         }

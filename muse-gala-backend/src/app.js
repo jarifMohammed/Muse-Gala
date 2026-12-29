@@ -24,6 +24,7 @@ import swaggerUi from 'swagger-ui-express';
 import swaggerSpec from './core/config/swagger.js';
 import basicAuth from 'express-basic-auth';
 import { globalLimiter, swaggerLimiter } from './lib/limit.js';
+import { createSocketAuthMiddleware, canJoinChatRoom } from './core/socket/socketAuth.js';
 //import { startReminderJob } from './lib/reminderJob.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -134,13 +135,16 @@ app.get('/health', (req, res) => {
 });
 
 
-// API routes
-const swaggerAuth = basicAuth({
-  users: { [process.env.SWAGGER_USER || 'admin']: process.env.SWAGGER_PASSWORD || 'musegala_secure_docs' },
-  challenge: true,
-});
-
-app.use('/api-docs', swaggerLimiter, swaggerAuth, swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+// API docs: require explicit credentials instead of falling back to a hardcoded password
+if (process.env.SWAGGER_PASSWORD) {
+  const swaggerAuth = basicAuth({
+    users: { [process.env.SWAGGER_USER || 'admin']: process.env.SWAGGER_PASSWORD },
+    challenge: true,
+  });
+  app.use('/api-docs', swaggerLimiter, swaggerAuth, swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+} else {
+  logger.warn('SWAGGER_PASSWORD not set; /api-docs disabled');
+}
 app.use('/api', appRouter);
 
 
@@ -169,35 +173,38 @@ export const io = new Server(server, {
 });
 
 
+io.use(createSocketAuthMiddleware());
+
 io.on("connection", (socket) => {
-  console.log("New client connected", socket.id);
+  const userId = socket.data.userId;
+  socket.join(`user-${userId}`);
+  logger.info(`Socket connected for authenticated user ${userId}`);
 
-  const queryUserId = socket.handshake.query.userId?.toString();
-  if (queryUserId) {
-    socket.data.userId = queryUserId;
-    socket.join(`user-${queryUserId}`);
-    console.log(`User ${queryUserId} joined personal room`);
-  }
-
-  socket.on("registerUser", (userId) => {
-    const id = userId.toString();
-    socket.data.userId = id;
-    socket.join(`user-${id}`);
-    console.log(`User ${id} joined personal room`);
+  // Always bind personal room to the verified JWT identity — ignore client-supplied IDs.
+  socket.on("registerUser", () => {
+    socket.join(`user-${userId}`);
   });
 
-  socket.on("joinRoom", (room) => {
-    socket.join(`room-${room}`);
-    console.log(`Client joined chat room: ${room}`);
+  socket.on("joinRoom", async (room) => {
+    try {
+      const allowed = await canJoinChatRoom(room, userId, socket.data.role);
+      if (!allowed) {
+        logger.warn(`Unauthorized joinRoom attempt by ${userId} for room ${room}`);
+        socket.emit("error", { message: "Forbidden room access" });
+        return;
+      }
+      socket.join(`room-${room}`);
+    } catch (err) {
+      logger.error(`Error authorizing joinRoom for ${userId}:`, err);
+    }
   });
 
   socket.on("leaveRoom", (room) => {
     socket.leave(`room-${room}`);
-    console.log(`Client left chat room: ${room}`);
   });
 
   socket.on("disconnect", () => {
-    console.log("Client disconnected");
+    logger.info(`Socket disconnected for user ${userId}`);
   });
 });
 

@@ -9,6 +9,9 @@ process.env.RESEND_API_KEY = process.env.RESEND_API_KEY || 're_test_mock_key';
 
 const { stripeWebhookHandler } = await import('../src/entities/webhook.js');
 const { connectedAccountWebhookHandler } = await import('../src/entities/webhookAccounts.js');
+const { handleBookingPaymentEvents } = await import('../src/entities/Payment/Booking/webhook.controller.js');
+const { default: Payment } = await import('../src/entities/Payment/Booking/payment.model.js');
+const { Booking } = await import('../src/entities/booking/booking.model.js');
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
@@ -108,5 +111,37 @@ describe('Stripe webhook signature verification', () => {
     );
     assert.equal(okRes.statusCode, 200);
     assert.deepEqual(okRes.body, { received: true });
+  });
+
+  it('skips duplicate checkout.session.completed side effects when payment is already Paid', async () => {
+    const originalFindOneAndUpdate = Payment.findOneAndUpdate;
+    const originalFindById = Payment.findById;
+    const originalBookingUpdate = Booking.findByIdAndUpdate;
+
+    let bookingUpdated = false;
+    Payment.findOneAndUpdate = async () => null;
+    Payment.findById = async () => ({ _id: 'pay_dup', status: 'Paid' });
+    Booking.findByIdAndUpdate = async () => {
+      bookingUpdated = true;
+      return null;
+    };
+
+    try {
+      await handleBookingPaymentEvents({
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            mode: 'payment',
+            payment_intent: 'pi_dup',
+            metadata: { paymentId: 'pay_dup', bookingId: 'book_dup' }
+          }
+        }
+      });
+      assert.equal(bookingUpdated, false);
+    } finally {
+      Payment.findOneAndUpdate = originalFindOneAndUpdate;
+      Payment.findById = originalFindById;
+      Booking.findByIdAndUpdate = originalBookingUpdate;
+    }
   });
 });

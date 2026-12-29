@@ -57,7 +57,7 @@ describe('createBookingPaymentService', () => {
       populate: async () => ({
         _id: 'book_12345',
         paymentStatus: 'Pending',
-        totalAmount: 185,
+        totalAmount: 19.99,
         rentalStartDate: new Date('2026-07-01T00:00:00.000Z'),
         rentalEndDate: new Date('2026-07-05T00:00:00.000Z'),
         customer: { _id: 'cust_1', email: 'renter@example.com' },
@@ -93,7 +93,7 @@ describe('createBookingPaymentService', () => {
     assert.equal(createPaymentCalled, false);
     assert.deepEqual(capturedOptions, { idempotencyKey: 'pay_67890' });
     assert.equal(capturedPayload.line_items[0].price_data.currency, 'aud');
-    assert.equal(capturedPayload.line_items[0].price_data.unit_amount, 18500);
+    assert.equal(capturedPayload.line_items[0].price_data.unit_amount, 1999);
     assert.deepEqual(capturedPayload.metadata, {
       paymentId: 'pay_67890',
       bookingId: 'book_12345'

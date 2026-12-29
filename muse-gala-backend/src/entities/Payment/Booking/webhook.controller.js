@@ -20,11 +20,23 @@ export const handleBookingPaymentEvents = async (event) => {
         const { paymentId, bookingId } = session.metadata;
 
         if (paymentId) {
-          const payment = await Payment.findById(paymentId);
-          if (payment && payment.status !== 'Paid') {
-            payment.status = 'Paid';
-            payment.stripe.paymentIntentId = session.payment_intent;
-            await payment.save();
+          // Atomic status transition guarantees concurrent webhook deliveries execute side effects once.
+          const transitionedPayment = await Payment.findOneAndUpdate(
+            { _id: paymentId, status: { $ne: 'Paid' } },
+            {
+              $set: {
+                status: 'Paid',
+                'stripe.paymentIntentId': session.payment_intent
+              }
+            },
+            { new: true }
+          );
+          if (!transitionedPayment) {
+            const existing = await Payment.findById(paymentId);
+            if (existing?.status === 'Paid') {
+              console.log(`ℹ️ Duplicate checkout.session.completed skipped for paid payment ${paymentId}`);
+              break;
+            }
           }
         }
 
@@ -200,16 +212,20 @@ export const handleBookingPaymentEvents = async (event) => {
         </div>
         `;
 
-            // Send email to each admin
-            await Promise.all(
+            // Use allSettled so one bounced admin inbox cannot trigger a 500 webhook retry storm.
+            const results = await Promise.allSettled(
               adminsToNotify.map((admin) =>
                 sendEmail({ to: admin.email, subject, html })
               )
             );
-
-            console.log(
-              `📧 Email sent to ${adminsToNotify.length} admin(s) about new order`
-            );
+            const failed = results.filter((r) => r.status === 'rejected').length;
+            if (failed > 0) {
+              console.error(`⚠️ ${failed}/${adminsToNotify.length} admin alert email(s) failed`);
+            } else {
+              console.log(
+                `📧 Email sent to ${adminsToNotify.length} admin(s) about new order`
+              );
+            }
           }
         }
 
@@ -248,22 +264,26 @@ export const handleBookingPaymentEvents = async (event) => {
             });
           }
 
-          // Notify Admin
+          // Notify Admin only when ADMIN_EMAIL is explicitly configured
           try {
-            const adminEmail = process.env.ADMIN_EMAIL || 'admin@topocreates.com';
-            await sendEmail({
-              to: adminEmail,
-              subject: `[Admin Notification] New Booking Request - ID: ${bookingId}`,
-              html: adminNewBookingTemplate(
-                booking.masterdressId?.brand || 'N/A',
-                booking.masterdressId?.dressName || 'N/A',
-                booking.color || booking.masterdressId?.colors?.[0] || 'N/A',
-                booking.size || 'N/A',
-                booking.deliveryMethod || 'N/A',
-                booking.rentalDurationDays?.toString() || 'N/A',
-                booking.totalAmount?.toFixed(2) || '0.00'
-              )
-            });
+            const adminEmail = process.env.ADMIN_EMAIL;
+            if (adminEmail) {
+              await sendEmail({
+                to: adminEmail,
+                subject: `[Admin Notification] New Booking Request - ID: ${bookingId}`,
+                html: adminNewBookingTemplate(
+                  booking.masterdressId?.brand || 'N/A',
+                  booking.masterdressId?.dressName || 'N/A',
+                  booking.color || booking.masterdressId?.colors?.[0] || 'N/A',
+                  booking.size || 'N/A',
+                  booking.deliveryMethod || 'N/A',
+                  booking.rentalDurationDays?.toString() || 'N/A',
+                  booking.totalAmount?.toFixed(2) || '0.00'
+                )
+              });
+            } else {
+              console.warn('ADMIN_EMAIL not set; skipping admin booking copy email');
+            }
           } catch (adminEmailError) {
             console.error('Error sending admin copy booking confirmation email in webhook:', adminEmailError);
           }
@@ -304,8 +324,10 @@ export const handleBookingPaymentEvents = async (event) => {
         await payment.save();
 
         const booking = await Booking.findById(payment.bookingId);
-        if (booking) booking.paymentStatus = 'Failed';
-        await booking.save();
+        if (booking) {
+          booking.paymentStatus = 'Failed';
+          await booking.save();
+        }
 
         console.warn(`❌ Payment failed: Payment ${payment._id}`);
         break;
@@ -324,8 +346,10 @@ export const handleBookingPaymentEvents = async (event) => {
         await payment.save();
 
         const booking = await Booking.findById(bookingId);
-        if (booking) booking.paymentStatus = 'Expired';
-        await booking.save();
+        if (booking) {
+          booking.paymentStatus = 'Expired';
+          await booking.save();
+        }
 
         console.log(
           `⚠️ Checkout session expired: Payment ${paymentId}, Booking ${bookingId}`
@@ -448,109 +472,3 @@ export const handleBookingRefundEvents = async (
     console.error('❌ Error handling booking refund event:', err.message);
   }
 };
-
-// export const handleBookingPaymentEvents = async (event) => {
-//   try {
-//     switch (event.type) {
-//       // Payment completed successfully via checkout
-//       case "checkout.session.completed": {
-//         const session = event.data.object;
-//         const { paymentId, bookingId } = session.metadata;
-
-//         const payment = await Payment.findById(paymentId);
-//         if (!payment) return console.warn(`Payment not found: ${paymentId}`);
-//         if (payment.status === "Paid") return; // already handled
-
-//         // Update Payment
-//         payment.status = "Paid";
-//         payment.stripe.paymentIntentId = session.payment_intent;
-//         await payment.save();
-
-//         // Update Booking
-//         const booking = await Booking.findById(bookingId);
-//         if (booking) booking.paymentStatus = "Paid";
-//         await booking.save();
-
-//         console.log(`✅ Checkout session completed: Payment ${paymentId}, Booking ${bookingId}`);
-//         break;
-//       }
-
-//       // Extra safety: payment intent succeeded
-//       case "payment_intent.succeeded": {
-//         const paymentIntent = event.data.object;
-//         const payment = await Payment.findOne({ "stripe.paymentIntentId": paymentIntent.id });
-//         if (!payment) return;
-
-//         if (payment.status !== "Paid") {
-//           payment.status = "Paid";
-//           await payment.save();
-//           console.log(`✅ PaymentIntent succeeded: Payment ${payment._id}`);
-//         }
-//         break;
-//       }
-
-//       // Payment failed
-//       case "payment_intent.payment_failed": {
-//         const paymentIntent = event.data.object;
-//         const payment = await Payment.findOne({ "stripe.paymentIntentId": paymentIntent.id });
-//         if (!payment) return;
-
-//         payment.status = "Failed";
-//         await payment.save();
-
-//         const booking = await Booking.findById(payment.bookingId);
-//         if (booking) booking.paymentStatus = "Failed";
-//         await booking.save();
-
-//         console.warn(`❌ Payment failed: Payment ${payment._id}`);
-//         break;
-//       }
-
-//       // Checkout session expired
-//       case "checkout.session.expired": {
-//         const session = event.data.object;
-//         const { paymentId, bookingId } = session.metadata;
-
-//         const payment = await Payment.findById(paymentId);
-//         if (!payment) return;
-//         if (payment.status !== "Pending") return; // already handled
-
-//         payment.status = "Expired";
-//         await payment.save();
-
-//         const booking = await Booking.findById(bookingId);
-//         if (booking) booking.paymentStatus = "Expired";
-//         await booking.save();
-
-//         console.log(`⚠️ Checkout session expired: Payment ${paymentId}, Booking ${bookingId}`);
-//         break;
-//       }
-
-//       // Refund happened
-//       case "charge.refunded": {
-//         const charge = event.data.object;
-//         const payment = await Payment.findOne({ "stripe.paymentIntentId": charge.payment_intent });
-//         if (!payment) return;
-
-//         payment.status = "Refunded";
-//         payment.refundDetails.push({
-//           refundId: charge.refunds.data[0]?.id || "unknown",
-//           amount: charge.amount_refunded / 100,
-//         });
-//         await payment.save();
-
-//         const booking = await Booking.findById(payment.bookingId);
-//         if (booking) booking.paymentStatus = "Refunded";
-//         await booking.save();
-
-//         console.log(`🔄 Payment refunded: Payment ${payment._id}`);
-//         break;
-//       }
-
-//       default:
-//         console.log(`ℹ️ Unhandled event type: ${event.type}`);
-//     }
-//   } catch (err) {
-//     console.error(`❌ Error handling Stripe event ${event.type}:`, err);
-//   }
-// };
