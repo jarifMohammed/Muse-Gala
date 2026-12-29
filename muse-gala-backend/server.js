@@ -3,6 +3,7 @@ import logger from './src/core/config/logger.js';
 import { server } from './src/app.js';
 import { mongoURI, port } from './src/core/config/config.js';
 import { initSlaWorker } from './src/core/cron/slaWorker.js';
+import { initOutboxWorker } from './src/core/outbox/outbox.worker.js';
 
 mongoose
   .connect(mongoURI, {
@@ -13,6 +14,7 @@ mongoose
   .then(() => {
     logger.info('MongoDB connected');
     initSlaWorker();
+    initOutboxWorker();
     
     const serverInstance = server.listen(port, () => {
       logger.info(`Server running on port ${port}`);

@@ -3,7 +3,7 @@ import { Booking } from './booking.model.js';
 import Listing from '../lender/Listings/listings.model.js';
 import User from '../auth/auth.model.js';
 import MasterDress from '../admin/Lisitngs/ReviewandMain Site Listing/masterDressModel.js';
-import { sendEmail } from '../../lib/resendEmial.js';
+import { enqueueOutboxEvent } from '../../core/outbox/outbox.worker.js';
 import {
   bookingRejectedTemplate,
   bookingCreatedTemplate
@@ -94,32 +94,36 @@ export const reallocateBookingService = async (bookingId, reason) => {
     booking.slaReminderAt = slaReminderAt;
     booking.slaReminderSent = false;
 
+    // Persist notification intent inside the SAME MongoDB transaction (Transactional Outbox)
+    // so reallocation commits and email notifications cannot drift apart on process crash.
+    const newLender = await User.findById(nextListing.lenderId).session(session);
+    if (newLender && newLender.email) {
+      await enqueueOutboxEvent(
+        {
+          type: 'email.send',
+          idempotencyKey: `booking-reallocated:${booking._id}:${booking.allocationAttempts}`,
+          payload: {
+            to: newLender.email,
+            subject: 'New Booking Request - Muse Gala',
+            html: bookingCreatedTemplate(
+              newLender.firstName || newLender.name || 'Lender',
+              masterDress.brand || 'N/A',
+              masterDress.dressName,
+              booking.color || 'N/A',
+              booking.size,
+              booking.deliveryMethod,
+              booking.rentalDurationDays,
+              booking.lenderPrice
+            )
+          }
+        },
+        { session }
+      );
+    }
+
     await booking.save({ session });
     await session.commitTransaction();
     session.endSession();
-
-    // Send email to new lender (async, outside transaction)
-    try {
-      const newLender = await User.findById(nextListing.lenderId);
-      if (newLender && newLender.email) {
-        await sendEmail({
-          to: newLender.email,
-          subject: 'New Booking Request - Muse Gala',
-          html: bookingCreatedTemplate(
-            newLender.firstName || newLender.name || 'Lender',
-            masterDress.brand || 'N/A',
-            masterDress.dressName,
-            booking.color || 'N/A',
-            booking.size,
-            booking.deliveryMethod,
-            booking.rentalDurationDays,
-            booking.lenderPrice
-          )
-        });
-      }
-    } catch (err) {
-      console.error('Error sending email to new lender:', err);
-    }
 
     return { success: true, message: 'Reallocated to next lender.' };
   } catch (error) {
@@ -135,25 +139,28 @@ async function cancelBookingDueToNoLender(booking, session) {
   booking.slaReminderAt = undefined;
   await booking.save({ session });
 
-  // Send email to customer
-  try {
-    const customer = await User.findById(booking.customer).session(session);
-    const masterDress = await mongoose.model('MasterDress').findById(booking.masterdressId).session(session);
-    if (customer && customer.email) {
-      await sendEmail({
-        to: customer.email,
-        subject: 'Update on your booking - Muse Gala',
-        html: bookingRejectedTemplate(
-          customer.firstName || customer.name || 'Customer',
-          masterDress?.brand || 'N/A',
-          masterDress?.dressName || 'Your Dress',
-          booking.color || 'N/A',
-          booking.size || 'N/A',
-          booking.deliveryMethod || 'Shipping'
-        )
-      });
-    }
-  } catch (err) {
-    console.error('Error sending rejection email to customer:', err);
+  // Persist cancellation notification inside the same transaction via Transactional Outbox.
+  const customer = await User.findById(booking.customer).session(session);
+  const masterDress = await mongoose.model('MasterDress').findById(booking.masterdressId).session(session);
+  if (customer && customer.email) {
+    await enqueueOutboxEvent(
+      {
+        type: 'email.send',
+        idempotencyKey: `booking-cancelled-no-lender:${booking._id}`,
+        payload: {
+          to: customer.email,
+          subject: 'Update on your booking - Muse Gala',
+          html: bookingRejectedTemplate(
+            customer.firstName || customer.name || 'Customer',
+            masterDress?.brand || 'N/A',
+            masterDress?.dressName || 'Your Dress',
+            booking.color || 'N/A',
+            booking.size || 'N/A',
+            booking.deliveryMethod || 'Shipping'
+          )
+        }
+      },
+      { session }
+    );
   }
 }

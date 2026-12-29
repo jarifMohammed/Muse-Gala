@@ -62,11 +62,11 @@ In `muse-gala-backend/src/entities/Payment/Booking/payment.service.js`, checkout
 - Webhook routes (`/api/v1/webhook/main` and `/api/v1/webhook/connected`) are mounted **before** `express.json()` using `express.raw()` so HMAC signature validation via `stripe.webhooks.constructEvent` operates on the exact byte payload.
 - In `accountWebhook.js`, connected-account handlers (`account.updated`, `capability.updated`) deliberately **pull fresh state** via `stripe.accounts.retrieve(stripeAccountId)` and overwrite onboarding flags idempotently rather than trusting potentially partial or stale webhook event snapshots. `stripeOnboardingCompleted` flips to `true` only when both `charges_enabled` and `payouts_enabled` are true.
 
-### 3. Transactional Lender Reallocation & Post-Commit Notification Boundary
-`reallocateBookingService` wraps lender history archival, attempt-limit enforcement (max 5 attempts), next-cheapest eligible lender selection, and SLA timestamp recalculation inside a **MongoDB multi-document transaction** (`mongoose.startSession()` / `startTransaction()`).
+### 3. Transactional Outbox for Lender Reallocation Notifications
+`reallocateBookingService` wraps lender history archival, attempt-limit enforcement (max 5 attempts), next-cheapest eligible lender selection, SLA timestamp recalculation, and **outbox event creation** (`src/core/outbox/outbox.model.js`) inside a single **MongoDB multi-document transaction** (`mongoose.startSession()` / `startTransaction()`).
 
-- **Current boundary:** Lender notification emails are dispatched asynchronously *after* `commitTransaction()` so slow or failing email API calls never hold database locks or roll back a valid reallocation.
-- **Known trade-off / Next evolution (Transactional Outbox):** Best-effort post-commit email dispatch leaves a narrow dual-write window if the process crashes between commit and email send. Introducing a **Transactional Outbox** collection written inside the same MongoDB transaction (drained by an idempotent background worker/queue) would close that gap and provide guaranteed at-least-once notification delivery.
+- `enqueueOutboxEvent` writes the email intent with a unique `idempotencyKey` inside the caller's MongoDB session so state updates and notification intents commit or roll back atomically.
+- `outbox.worker.js` atomically claims due events (`Pending` → `Processing`), dispatches email via the consolidated `resendEmial.js` wrapper, marks them `Sent`, and retries transient failures with exponential backoff (`30s << attempt`, max 5 attempts → `Failed`).
 
 ### 4. Timezone-Aware Quiet-Hours SLA Engine
 `src/lib/slaCalculator.js` computes lender response windows dynamically based on proximity to the event date:

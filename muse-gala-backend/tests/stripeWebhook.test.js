@@ -5,7 +5,6 @@ import Stripe from 'stripe';
 process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || 'sk_test_mock_key';
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_main_secret';
 process.env.STRIPE_WEBHOOK_SECRET_CONNECTED = 'whsec_test_connected_secret';
-process.env.RESEND_API_KEY = process.env.RESEND_API_KEY || 're_test_mock_key';
 
 const { stripeWebhookHandler } = await import('../src/entities/webhook.js');
 const { connectedAccountWebhookHandler } = await import('../src/entities/webhookAccounts.js');

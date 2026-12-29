@@ -1,7 +1,7 @@
 
 import { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
 import { Contact } from "./support.model.js";
-import sendEmail from "../../lib/sendEmail.js";
+import { sendEmail } from "../../lib/resendEmial.js";
 import { adminEmail } from "../../core/config/config.js";
 import {
   adminContactNotificationTemplate,
