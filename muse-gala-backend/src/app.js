@@ -2,7 +2,7 @@
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
-import xssClean from 'xss-clean';
+import sanitizeInput from './core/middlewares/sanitizeInput.js';
 import mongoSanitize from 'express-mongo-sanitize';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
@@ -72,7 +72,7 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
   exposedHeaders: ['set-cookie'],
 }));
-app.use(xssClean());
+app.use(sanitizeInput);
 app.use(mongoSanitize());
 app.use(morgan('combined', {
   stream: {

@@ -6,13 +6,13 @@ import { multerUpload } from '../../../core/middlewares/multer.js';
 
 const router = express.Router();
 
-router.post('/', multerUpload([{ name: "filename", maxCount: 1 }]), verifyToken, userMiddleware, createDisputeByCustomer);
+router.post('/', verifyToken, userMiddleware, multerUpload([{ name: "filename", maxCount: 1 }]), createDisputeByCustomer);
 
 router.get('/my-disputes', verifyToken, userMiddleware, getCustomerDisputes);
 
 router.get('/my-disputes/:disputeId', verifyToken, userMiddleware, getCustomerDisputeById);
 
-router.put('/my-disputes/:disputeId', multerUpload([{ name: "filename", maxCount: 1 }]), verifyToken, userMiddleware, updateDisputeByCustomer);
+router.put('/my-disputes/:disputeId', verifyToken, userMiddleware, multerUpload([{ name: "filename", maxCount: 1 }]), updateDisputeByCustomer);
 
 router.get('/my-disputes/:disputeId/timeline', verifyToken, userMiddleware, getDisputeTimeline);
 

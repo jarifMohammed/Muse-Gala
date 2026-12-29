@@ -12,13 +12,13 @@ import { multerUpload } from '../../../core/middlewares/multer.js';
 
 const router = express.Router();
 
-router.post('/', multerUpload([{ name: "filename", maxCount: 1 }]), verifyToken, lenderMiddleware, createDisputeByLender);
+router.post('/', verifyToken, lenderMiddleware, multerUpload([{ name: "filename", maxCount: 1 }]), createDisputeByLender);
 
 router.get('/my-disputes', verifyToken, lenderMiddleware, getLenderDisputes);
 
 router.get('/:disputeId', verifyToken, lenderMiddleware, getLenderDisputeById);
 
-router.post('/:disputeId/escalate', multerUpload([{ name: "filename", maxCount: 1 }]), verifyToken, lenderMiddleware, escalateDisputeByLender);
+router.post('/:disputeId/escalate', verifyToken, lenderMiddleware, multerUpload([{ name: "filename", maxCount: 1 }]), escalateDisputeByLender);
 
 router.post('/:disputeId/reply', verifyToken, lenderMiddleware, replyToSupportByLender);
 
